@@ -1,0 +1,47 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "$room": {
+        ".read": "$room.matches(/^[a-z0-9-]{3,32}$/)",
+        "state": {
+          ".write": "$room.matches(/^[a-z0-9-]{3,32}$/)",
+          ".validate": "newData.hasChildren(['map', 'match', 'round', 'startSide'])",
+          "map": { ".validate": "newData.isString() && newData.val().length <= 64" },
+          "match": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 100000" },
+          "round": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 99" },
+          "startSide": { ".validate": "newData.val() === 'atk' || newData.val() === 'def'" },
+          "$other": { ".validate": false }
+        },
+        "marks": {
+          ".indexOn": ["map"],
+          "$id": {
+            ".write": "$room.matches(/^[a-z0-9-]{3,32}$/)",
+            ".validate": "newData.hasChildren(['map', 'agent', 'x', 'y', 'side', 'round', 'match', 'ts'])",
+            "map": { ".validate": "newData.isString() && newData.val().length <= 64" },
+            "agent": { ".validate": "newData.isString() && newData.val().length <= 64" },
+            "x": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1" },
+            "y": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1" },
+            "callout": { ".validate": "newData.isString() && newData.val().length <= 60" },
+            "side": { ".validate": "newData.val() === 'atk' || newData.val() === 'def'" },
+            "round": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 99" },
+            "match": { ".validate": "newData.isNumber() && newData.val() >= 1" },
+            "by": { ".validate": "newData.isString() && newData.val().length <= 24" },
+            "ts": { ".validate": "newData.isNumber() && newData.val() <= now + 60000" },
+            "$other": { ".validate": false }
+          }
+        },
+        "presence": {
+          "$cid": {
+            ".write": "$cid.matches(/^c[a-z0-9]{1,20}$/)",
+            ".validate": "!newData.exists() || newData.hasChildren(['name', 'ts'])",
+            "name": { ".validate": "newData.isString() && newData.val().length <= 24" },
+            "ts": { ".validate": "newData.isNumber()" },
+            "$other": { ".validate": false }
+          }
+        }
+      }
+    }
+  }
+}

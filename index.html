@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Valo Enemy Tracker</title>
+  <meta name="description" content="Gegnerpositionen auf Valorant-Maps gemeinsam markieren – live und als All-Time-Heatmap.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23ff4655'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%230f1923'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- Lobby -->
+  <div id="lobby" class="overlay">
+    <form id="lobby-form" class="lobby-card" autocomplete="off">
+      <h1 class="brand">VALO<span>TRACKER</span></h1>
+      <p class="muted">Markiert gemeinsam, wo die Gegner zuletzt waren.</p>
+      <label>Dein Name
+        <input id="in-name" maxlength="24" required placeholder="z.B. Max">
+      </label>
+      <label>Raum-Code
+        <input id="in-room" maxlength="32" placeholder="z.B. team-scrim" pattern="[a-zA-Z0-9\-]{3,32}">
+      </label>
+      <small class="muted">3–32 Zeichen: Buchstaben, Zahlen, Bindestrich. Alle mit demselben Code sehen dieselben Daten.</small>
+      <div class="row gap">
+        <button type="submit" class="btn primary grow">Raum beitreten</button>
+        <button type="button" id="btn-newroom" class="btn">Neuer Raum</button>
+      </div>
+      <p id="lobby-error" class="error" hidden></p>
+    </form>
+  </div>
+
+  <div id="loading" class="overlay" hidden>
+    <div class="spinner"></div>
+    <p id="loading-text">Lade Maps & Agenten…</p>
+  </div>
+
+  <header class="topbar">
+    <div class="brand small">VALO<span>TRACKER</span></div>
+    <div class="room-info">
+      <span class="conn" id="conn" title="Verbindung"></span>
+      <span>Raum <b id="room-label">–</b></span>
+      <button class="btn tiny" id="btn-share" type="button">Link kopieren</button>
+      <span class="muted" id="online"></span>
+      <span class="badge" id="mode-badge" hidden>Lokaler Modus</span>
+    </div>
+    <div class="me">
+      <span class="muted">Du:</span> <b id="me-label"></b>
+      <button class="btn tiny" id="btn-leave" type="button">Raum wechseln</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Left: game controls -->
+    <aside class="panel left">
+      <section>
+        <h2>Spiel-Map</h2>
+        <div id="map-list" class="map-list"></div>
+      </section>
+      <section>
+        <h2>Spiel <span id="match-label">#1</span></h2>
+        <div class="round-box">
+          <button class="btn icon" id="btn-round-dec" type="button" aria-label="Runde zurück">−</button>
+          <div class="round-num"><small>Runde</small><b id="round-label">1</b></div>
+          <button class="btn icon" id="btn-round-inc" type="button" aria-label="Runde vor">+</button>
+        </div>
+        <button class="btn primary full" id="btn-next-round" type="button">Nächste Runde ▶</button>
+        <div class="side-box">
+          <small class="muted">Gegner sind gerade:</small>
+          <div class="seg" id="side-seg">
+            <button type="button" data-side="atk">Angriff</button>
+            <button type="button" data-side="def">Verteidigung</button>
+          </div>
+          <small class="muted">Wechselt automatisch ab Runde 13 und in der Overtime.</small>
+        </div>
+        <button class="btn full" id="btn-new-match" type="button">Neues Spiel starten</button>
+      </section>
+      <section>
+        <h2>Aktionen</h2>
+        <button class="btn full" id="btn-undo" type="button">Meine letzte Markierung rückgängig</button>
+        <button class="btn full danger" id="btn-clear-round" type="button">Aktuelle Runde leeren</button>
+        <button class="btn full" id="btn-export" type="button">Daten exportieren (JSON)</button>
+      </section>
+    </aside>
+
+    <!-- Center: map -->
+    <section class="center">
+      <div class="toolbar">
+        <div class="seg" id="view-seg">
+          <button type="button" data-view="round" class="active">Aktuelle Runde</button>
+          <button type="button" data-view="alltime">All-Time Heatmap</button>
+        </div>
+        <label class="check"><input type="checkbox" id="chk-callouts" checked> Callouts</label>
+        <div class="view-title" id="view-title"></div>
+        <button class="btn primary tiny quick-next" id="btn-next-quick" type="button">Nächste Runde ▶</button>
+      </div>
+
+      <div class="alltime-filters" id="alltime-filters" hidden>
+        <label>Map
+          <select id="sel-heat-map"></select>
+        </label>
+        <label>Seite
+          <select id="sel-heat-side">
+            <option value="all">Beide Seiten</option>
+            <option value="atk">Gegner im Angriff</option>
+            <option value="def">Gegner in Verteidigung</option>
+          </select>
+        </label>
+        <label>Zeitraum
+          <select id="sel-heat-scope">
+            <option value="all">Alle Spiele</option>
+            <option value="match">Nur aktuelles Spiel</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" id="chk-dots"> Einzelpunkte</label>
+        <span class="muted" id="heat-agent-filter-label">Agent-Filter: alle (unten anklicken)</span>
+      </div>
+
+      <div class="stage-wrap">
+        <div class="stage" id="stage">
+          <img id="minimap" alt="" draggable="false">
+          <canvas id="heat"></canvas>
+          <svg id="trails" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg>
+          <div id="callouts" class="callouts"></div>
+          <div id="markers" class="markers"></div>
+          <div id="stage-hint" class="stage-hint"></div>
+          <div id="tooltip" class="tooltip" hidden></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right: agents + stats -->
+    <aside class="panel right">
+      <section>
+        <h2 id="agents-title">Agenten – auf die Map ziehen</h2>
+        <p class="muted small" id="agents-help">Ziehen &amp; ablegen oder antippen und dann auf die Map tippen.</p>
+        <div id="agent-list"></div>
+      </section>
+      <section id="round-summary-sec">
+        <h2>Diese Runde gesehen</h2>
+        <ul id="round-summary" class="list"></ul>
+      </section>
+      <section id="stats-sec" hidden>
+        <h2>Top-Positionen</h2>
+        <ol id="stats" class="list"></ol>
+      </section>
+    </aside>
+  </main>
+
+  <!-- Marker popup -->
+  <div id="popup" class="popup" hidden>
+    <div id="popup-body"></div>
+    <div class="row gap">
+      <button class="btn danger tiny" id="popup-del" type="button">Löschen</button>
+      <button class="btn tiny" id="popup-close" type="button">Schließen</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+  <img id="drag-ghost" class="drag-ghost" alt="" hidden>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
