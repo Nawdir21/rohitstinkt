@@ -24,7 +24,7 @@ const S = {
   clientId: getClientId(),
   state: null,
   view: "round",
-  heatMap: null, heatSide: "all", heatScope: "all", heatAgents: new Set(), showDots: false,
+  heatMap: null, heatSide: "all", heatScope: "all", heatAgents: new Set(), showGlow: false,
   showCallouts: true,
   marks: [], marksMap: null, unsubMarks: null,
   selectedAgent: null,
@@ -407,7 +407,7 @@ function renderControls() {
   $("sel-heat-map").value = viewMapId();
   $("sel-heat-side").value = S.heatSide;
   $("sel-heat-scope").value = S.heatScope;
-  $("chk-dots").checked = S.showDots;
+  $("chk-glow").checked = S.showGlow;
   $("chk-callouts").checked = S.showCallouts;
   $("round-summary-sec").hidden = S.view !== "round";
   $("stats-sec").hidden = S.view !== "alltime";
@@ -452,6 +452,7 @@ function renderStage() {
       co.append(d);
     }
     S.renderedMap = map.id;
+    resetZoom();
   }
   $("callouts").hidden = !S.showCallouts;
   $("callouts").classList.toggle("dim", S.view === "alltime");
@@ -482,6 +483,7 @@ function renderStage() {
         pl.setAttribute("stroke-dasharray", "10 8");
         pl.setAttribute("stroke-linecap", "round");
         pl.setAttribute("opacity", "0.8");
+        pl.setAttribute("vector-effect", "non-scaling-stroke");
         trails.append(pl);
       }
       list.forEach((m, i) => {
@@ -505,17 +507,23 @@ function renderStage() {
   } else {
     const marks = heatMarks();
     title.append(`${map.name} · ${marks.length} Markierung${marks.length === 1 ? "" : "en"}`);
-    drawHeat(marks);
-    if (S.showDots) {
-      for (const m of marks) {
-        const a = S.agentById.get(m.agent);
-        const d = el("div", "dot");
-        d.style.left = `${m.x * 100}%`;
-        d.style.top = `${m.y * 100}%`;
-        d.style.width = "2.6%";
-        d.style.background = `#0f1923 center/cover no-repeat ${bgUrl(a.icon)}`;
-        markers.append(d);
-      }
+    lastHeatMarks = marks;
+    if (S.showGlow) drawHeat(marks); else clearHeat();
+    // Cluster: gleicher Agent an (fast) gleicher Stelle. Deckkraft 20 % pro Markierung, ab 5x voll.
+    const clusters = clusterMarks(marks).sort((a, b) => a.n - b.n);
+    for (const c of clusters) {
+      const a = S.agentById.get(c.agent);
+      const sideCls = c.sides.size > 1 ? "mixed" : [...c.sides][0];
+      const d = el("div", `hmark ${sideCls}`);
+      d.style.left = `${c.x * 100}%`;
+      d.style.top = `${c.y * 100}%`;
+      const face = el("div", "face");
+      face.style.backgroundImage = bgUrl(a.icon);
+      face.style.opacity = String(Math.min(1, 0.2 * c.n));
+      d.append(face);
+      if (c.n > 1) d.append(el("span", "num", c.n));
+      d.title = `${a.name} · ${nearestCallout(map, c.x, c.y)} · ${c.n}×`;
+      markers.append(d);
     }
     hint.textContent = marks.length ? "" : "Noch keine Daten für diese Auswahl";
   }
@@ -623,14 +631,34 @@ const heatOff = document.createElement("canvas");
 heatOff.width = HEAT_N; heatOff.height = HEAT_N;
 let lastHeatMarks = [];
 
+function clusterMarks(marks) {
+  const R2 = 0.022 ** 2;
+  const out = [];
+  const sorted = [...marks].sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0));
+  for (const m of sorted) {
+    let best = null, bd = R2;
+    for (const c of out) {
+      if (c.agent !== m.agent) continue;
+      const d = (c.x - m.x) ** 2 + (c.y - m.y) ** 2;
+      if (d <= bd) { bd = d; best = c; }
+    }
+    if (best) {
+      best.sx += m.x; best.sy += m.y; best.n++;
+      best.x = best.sx / best.n; best.y = best.sy / best.n;
+      best.sides.add(m.side);
+    } else {
+      out.push({ agent: m.agent, x: m.x, y: m.y, sx: m.x, sy: m.y, n: 1, sides: new Set([m.side]) });
+    }
+  }
+  return out;
+}
+
 function clearHeat() {
-  lastHeatMarks = [];
   const c = $("heat");
   c.getContext("2d").clearRect(0, 0, c.width, c.height);
 }
 
 function drawHeat(marks) {
-  lastHeatMarks = marks;
   const c = $("heat");
   const dpr = window.devicePixelRatio || 1;
   const w = Math.max(1, Math.round(c.clientWidth * dpr));
@@ -676,14 +704,113 @@ function drawHeat(marks) {
   ctx.drawImage(heatOff, 0, 0, w, h);
 }
 
-new ResizeObserver(() => { if (S.state && S.view === "alltime") drawHeat(lastHeatMarks); }).observe($("stage"));
+new ResizeObserver(() => {
+  applyZoom();
+  if (S.state && S.view === "alltime" && S.showGlow) drawHeat(lastHeatMarks);
+}).observe($("stage"));
+
+/* ---------------- Zoom & Verschieben ---------------- */
+const Z = { z: 1, tx: 0, ty: 0 };
+const Z_MAX = 5;
+function applyZoom() {
+  const st = $("stage");
+  const W = st.clientWidth, H = st.clientHeight;
+  Z.z = Math.min(Z_MAX, Math.max(1, Z.z));
+  Z.tx = Math.min(0, Math.max(W - W * Z.z, Z.tx));
+  Z.ty = Math.min(0, Math.max(H - H * Z.z, Z.ty));
+  const inner = $("stage-inner");
+  inner.style.transform = Z.z === 1 ? "" : `translate(${Z.tx}px, ${Z.ty}px) scale(${Z.z})`;
+  inner.style.setProperty("--z", String(Z.z));
+  st.classList.toggle("zoomed", Z.z > 1);
+  $("zoom-out").disabled = Z.z <= 1;
+  $("zoom-reset").disabled = Z.z <= 1;
+  $("zoom-in").disabled = Z.z >= Z_MAX;
+}
+function zoomAt(factor, cx, cy) {
+  const nz = Math.min(Z_MAX, Math.max(1, Z.z * factor));
+  Z.tx = cx - (cx - Z.tx) * (nz / Z.z);
+  Z.ty = cy - (cy - Z.ty) * (nz / Z.z);
+  Z.z = nz;
+  applyZoom();
+}
+function zoomCenter(factor) {
+  const st = $("stage");
+  zoomAt(factor, st.clientWidth / 2, st.clientHeight / 2);
+}
+function resetZoom() { Z.z = 1; Z.tx = 0; Z.ty = 0; applyZoom(); }
+$("zoom-in").addEventListener("click", (e) => { e.stopPropagation(); zoomCenter(1.5); });
+$("zoom-out").addEventListener("click", (e) => { e.stopPropagation(); zoomCenter(1 / 1.5); });
+$("zoom-reset").addEventListener("click", (e) => { e.stopPropagation(); resetZoom(); });
+$("stage").addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const r = $("stage").getBoundingClientRect();
+  zoomAt(e.deltaY < 0 ? 1.25 : 1 / 1.25, e.clientX - r.left, e.clientY - r.top);
+}, { passive: false });
+
+// Ziehen auf freier Fläche verschiebt die gezoomte Map, zwei Finger zoomen.
+const panPtrs = new Map();
+let pan = null;
+let suppressClick = false;
+$("stage").addEventListener("pointerdown", (e) => {
+  if (e.target.closest(".marker, .zoom-ctl") || e.button > 0) return;
+  panPtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (panPtrs.size === 1) {
+    pan = { x0: e.clientX, y0: e.clientY, tx: Z.tx, ty: Z.ty, moved: false, pinch: null };
+  } else if (panPtrs.size === 2 && pan) {
+    const [p1, p2] = [...panPtrs.values()];
+    pan.pinch = { d: Math.hypot(p1.x - p2.x, p1.y - p2.y) || 1, z: Z.z };
+    pan.moved = true;
+  }
+});
+$("stage").addEventListener("pointermove", (e) => {
+  if (!pan || !panPtrs.has(e.pointerId)) return;
+  panPtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const r = $("stage").getBoundingClientRect();
+  if (pan.pinch && panPtrs.size >= 2) {
+    const [p1, p2] = [...panPtrs.values()];
+    const d = Math.hypot(p1.x - p2.x, p1.y - p2.y) || 1;
+    const target = pan.pinch.z * (d / pan.pinch.d);
+    zoomAt(target / Z.z, (p1.x + p2.x) / 2 - r.left, (p1.y + p2.y) / 2 - r.top);
+    return;
+  }
+  if (Z.z <= 1) return;
+  if (!pan.moved && Math.hypot(e.clientX - pan.x0, e.clientY - pan.y0) > 5) {
+    pan.moved = true;
+    $("stage").classList.add("panning");
+    try { $("stage").setPointerCapture(e.pointerId); } catch { /* ignore */ }
+  }
+  if (pan.moved) {
+    Z.tx = pan.tx + (e.clientX - pan.x0);
+    Z.ty = pan.ty + (e.clientY - pan.y0);
+    applyZoom();
+  }
+});
+function endPan(e) {
+  if (!panPtrs.has(e.pointerId)) return;
+  panPtrs.delete(e.pointerId);
+  if (panPtrs.size > 0) {
+    // ein Finger bleibt: neu ansetzen
+    const [p] = [...panPtrs.values()];
+    if (pan) { pan.x0 = p.x; pan.y0 = p.y; pan.tx = Z.tx; pan.ty = Z.ty; pan.pinch = null; }
+    return;
+  }
+  if (pan && pan.moved) {
+    suppressClick = true;
+    setTimeout(() => { suppressClick = false; }, 0);
+  }
+  pan = null;
+  $("stage").classList.remove("panning");
+}
+$("stage").addEventListener("pointerup", endPan);
+$("stage").addEventListener("pointercancel", endPan);
 
 /* ================================================================== */
 /* Interaktion: Markieren, Ziehen, Popup                               */
 /* ================================================================== */
 function stagePoint(clientX, clientY) {
-  const r = $("stage").getBoundingClientRect();
-  const inside = clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom;
+  const v = $("stage").getBoundingClientRect();
+  const r = $("stage-inner").getBoundingClientRect(); // berücksichtigt den Zoom
+  const inside = clientX >= v.left && clientX <= v.right && clientY >= v.top && clientY <= v.bottom;
   return { x: clamp01((clientX - r.left) / r.width), y: clamp01((clientY - r.top) / r.height), inside };
 }
 
@@ -775,7 +902,7 @@ $("agent-list").addEventListener("keydown", (e) => {
 
 // --- Tippen auf die Map (Tap-Modus) ---
 $("stage").addEventListener("click", (e) => {
-  if (!S.selectedAgent || e.target.closest(".marker")) return;
+  if (suppressClick || !S.selectedAgent || e.target.closest(".marker, .zoom-ctl")) return;
   const pt = stagePoint(e.clientX, e.clientY);
   const id = S.selectedAgent;
   S.selectedAgent = null;
@@ -872,7 +999,8 @@ $("stage").addEventListener("pointermove", (e) => {
   if (S.view !== "alltime" || e.pointerType === "touch") { tip.hidden = true; return; }
   const pt = stagePoint(e.clientX, e.clientY);
   const map = S.mapById.get(viewMapId());
-  const near = lastHeatMarks.filter((m) => (m.x - pt.x) ** 2 + (m.y - pt.y) ** 2 < 0.045 ** 2);
+  const rad = 0.035 / Z.z;
+  const near = lastHeatMarks.filter((m) => (m.x - pt.x) ** 2 + (m.y - pt.y) ** 2 < rad * rad);
   if (!near.length || !map) { tip.hidden = true; return; }
   const counts = new Map();
   for (const m of near) counts.set(m.agent, (counts.get(m.agent) || 0) + 1);
@@ -994,7 +1122,7 @@ $("sel-heat-map").addEventListener("change", (e) => {
 });
 $("sel-heat-side").addEventListener("change", (e) => { S.heatSide = e.target.value; render(); });
 $("sel-heat-scope").addEventListener("change", (e) => { S.heatScope = e.target.value; render(); });
-$("chk-dots").addEventListener("change", (e) => { S.showDots = e.target.checked; render(); });
+$("chk-glow").addEventListener("change", (e) => { S.showGlow = e.target.checked; render(); });
 $("chk-callouts").addEventListener("change", (e) => { S.showCallouts = e.target.checked; render(); });
 
 $("btn-share").addEventListener("click", async () => {

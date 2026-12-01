@@ -111,17 +111,24 @@
             <option value="match">Nur aktuelles Spiel</option>
           </select>
         </label>
-        <label class="check"><input type="checkbox" id="chk-dots"> Einzelpunkte</label>
+        <label class="check"><input type="checkbox" id="chk-glow"> Farb-Heatmap</label>
         <span class="muted" id="heat-agent-filter-label">Agent-Filter: alle (unten anklicken)</span>
       </div>
 
       <div class="stage-wrap">
         <div class="stage" id="stage">
-          <img id="minimap" alt="" draggable="false">
-          <canvas id="heat"></canvas>
-          <svg id="trails" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg>
-          <div id="callouts" class="callouts"></div>
-          <div id="markers" class="markers"></div>
+          <div class="stage-inner" id="stage-inner">
+            <img id="minimap" alt="" draggable="false">
+            <canvas id="heat"></canvas>
+            <svg id="trails" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg>
+            <div id="callouts" class="callouts"></div>
+            <div id="markers" class="markers"></div>
+          </div>
+          <div class="zoom-ctl" id="zoom-ctl">
+            <button type="button" class="btn icon" id="zoom-in" aria-label="Hineinzoomen" title="Hineinzoomen (Mausrad)">+</button>
+            <button type="button" class="btn icon" id="zoom-out" aria-label="Herauszoomen" title="Herauszoomen">−</button>
+            <button type="button" class="btn icon" id="zoom-reset" aria-label="Zoom zurücksetzen" title="Zoom zurücksetzen">⟲</button>
+          </div>
           <div id="stage-hint" class="stage-hint"></div>
           <div id="tooltip" class="tooltip" hidden></div>
         </div>
