@@ -163,6 +163,8 @@ label.check input { width: auto; }
 .stage-hint, .tooltip, .zoom-ctl { position: absolute; }
 .zoom-ctl { top: 10px; right: 10px; display: flex; flex-direction: column; gap: 6px; z-index: 20; }
 .zoom-ctl .btn { width: 36px; height: 36px; font-size: 18px; background: rgba(15, 25, 35, .85); }
+.zoom-pct { font-size: 11px; text-align: center; color: var(--text); background: rgba(15, 25, 35, .85); border-radius: 6px; padding: 2px 0; }
+.stage-inner.anim { transition: transform .16s ease-out; }
 .zoom-level { position: absolute; top: 10px; left: 10px; z-index: 20; font-size: 12px; color: var(--muted); }
 #minimap { object-fit: contain; pointer-events: none; }
 #heat, #trails { pointer-events: none; }

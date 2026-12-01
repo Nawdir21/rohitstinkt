@@ -974,10 +974,11 @@ function applyZoom() {
   $("zoom-out").disabled = Z.z <= Z_MIN + 1e-6;
   $("zoom-reset").disabled = Z.z === 1;
   $("zoom-in").disabled = Z.z >= Z_MAX;
+  $("zoom-level").textContent = `${Math.round(Z.z * 100)} %`;
 }
 function zoomAt(factor, cx, cy) {
   let nz = Math.min(Z_MAX, Math.max(Z_MIN, Z.z * factor));
-  if (Math.abs(nz - 1) < 0.04) nz = 1; // rastet auf 100 % ein
+  if (Math.abs(nz - 1) < 0.015) nz = 1; // rastet auf 100 % ein
   Z.tx = cx - (cx - Z.tx) * (nz / Z.z);
   Z.ty = cy - (cy - Z.ty) * (nz / Z.z);
   Z.z = nz;
@@ -988,13 +989,25 @@ function zoomCenter(factor) {
   zoomAt(factor, st.clientWidth / 2, st.clientHeight / 2);
 }
 function resetZoom() { Z.z = 1; Z.tx = 0; Z.ty = 0; applyZoom(); }
-$("zoom-in").addEventListener("click", (e) => { e.stopPropagation(); zoomCenter(1.5); });
-$("zoom-out").addEventListener("click", (e) => { e.stopPropagation(); zoomCenter(1 / 1.5); });
+// Kleine Stufen (+/- 20 %) mit kurzer Animation
+const ZOOM_STEP = 1.2;
+function animZoom(factor) {
+  const inner = $("stage-inner");
+  inner.classList.add("anim");
+  zoomCenter(factor);
+  clearTimeout(animZoom.t);
+  animZoom.t = setTimeout(() => inner.classList.remove("anim"), 180);
+}
+$("zoom-in").addEventListener("click", (e) => { e.stopPropagation(); animZoom(ZOOM_STEP); });
+$("zoom-out").addEventListener("click", (e) => { e.stopPropagation(); animZoom(1 / ZOOM_STEP); });
 $("zoom-reset").addEventListener("click", (e) => { e.stopPropagation(); resetZoom(); });
 $("stage").addEventListener("wheel", (e) => {
   e.preventDefault();
   const r = $("stage").getBoundingClientRect();
-  zoomAt(e.deltaY < 0 ? 1.25 : 1 / 1.25, e.clientX - r.left, e.clientY - r.top);
+  // Stufenlos: Mausrad-Raste ~ 10 %, Touchpad entsprechend feiner
+  const px = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+  const factor = Math.exp(-Math.max(-100, Math.min(100, px)) * 0.001);
+  zoomAt(factor, e.clientX - r.left, e.clientY - r.top);
 }, { passive: false });
 
 // Ziehen auf freier Fläche verschiebt die gezoomte Map, zwei Finger zoomen.
