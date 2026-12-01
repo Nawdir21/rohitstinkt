@@ -319,3 +319,88 @@ label.check input { width: auto; }
   #agent-list .agent { flex: 0 0 50px; width: 50px; height: 50px; touch-action: pan-x; }
   .toast { bottom: calc(90px + env(safe-area-inset-bottom)); }
 }
+
+/* ---------- Einklappbare Map-Auswahl ---------- */
+.collapse-btn {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: none; border: 0; padding: 0; margin: 0 0 8px; color: inherit; font: inherit; cursor: pointer; text-align: left;
+}
+.collapse-btn .h2 {
+  font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); font-weight: 700;
+}
+.collapse-btn .h2 b { color: var(--text); letter-spacing: .06em; }
+.collapse-btn .chev { color: var(--muted); transition: transform .15s; }
+.collapse-btn[aria-expanded="true"] .chev { transform: rotate(180deg); }
+.collapse-btn:hover .h2, .collapse-btn:hover .chev { color: var(--text); }
+
+/* ---------- Overlay der Heatmap in der Rundenansicht ---------- */
+.hmark.ghost { z-index: 1; }
+.hmark.ghost .face { box-shadow: none; }
+
+/* ---------- Strats ---------- */
+.strats-bar {
+  display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end;
+  background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; padding: 10px;
+}
+.strats-bar label { width: 200px; }
+#strat-seg button[data-tab="atk"].active { background: var(--atk); }
+#strat-seg button[data-tab="def"].active { background: var(--def); }
+.pistol-box { background: var(--bg3); border-left: 3px solid #ffd36b; border-radius: 6px; padding: 8px 10px; font-size: 13px; }
+.pistol-box b { display: block; color: #ffd36b; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; margin-bottom: 2px; }
+.pistol-box:empty { display: none; }
+.strat-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.strat-card {
+  display: block; width: 100%; text-align: left; background: var(--bg3); border: 1px solid var(--line);
+  border-radius: 8px; padding: 10px; color: var(--text); font: inherit; cursor: pointer;
+}
+.strat-card:hover { border-color: #4f6a83; }
+.strat-card.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.strat-card .sname { font-weight: 700; }
+.strat-card .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.chip { font-size: 10px; padding: 1px 6px; border-radius: 99px; background: var(--bg); border: 1px solid var(--line); color: var(--muted); }
+.chip.type { color: var(--text); border-color: #4f6a83; }
+.chip.b-pistol { color: #ffd36b; border-color: #6b5a1e; }
+.chip.b-eco { color: #9fb3c8; }
+.chip.b-force { color: #ffb37a; border-color: #6b3f1e; }
+.chip.b-full { color: var(--ok); border-color: #1e5a43; }
+.strat-card .sdesc { color: var(--muted); font-size: 12px; margin-top: 6px; }
+.strat-card ol { margin: 8px 0 0; padding-left: 18px; font-size: 13px; display: flex; flex-direction: column; gap: 3px; }
+.spos {
+  position: absolute; width: calc(3.4% / var(--z)); aspect-ratio: 1 / 1; transform: translate(-50%, -125%);
+  border-radius: 50%; background: var(--def); color: #fff; font-weight: 800; font-size: calc(12px / var(--z));
+  display: flex; align-items: center; justify-content: center; border: 2px solid #fff; box-shadow: 0 1px 6px #000;
+  z-index: 3;
+}
+.route-legend { font-size: 12px; color: var(--muted); }
+
+@media (min-width: 1151px) {
+  .layout.no-right { grid-template-columns: 230px minmax(0, 1fr); }
+}
+
+/* ---------- Economy ---------- */
+.econ { display: flex; flex-direction: column; gap: 12px; }
+.econ-calc { background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.econ-calc p { margin: 0; }
+.econ-inputs { display: flex; flex-wrap: wrap; gap: 10px; }
+.econ-inputs label { width: 220px; }
+.eco-result { background: var(--bg3); border-radius: 8px; padding: 12px; border-left: 4px solid var(--accent); }
+.eco-result .er-title { font-size: 18px; font-weight: 800; }
+.eco-result .er-text { color: var(--text); margin-top: 4px; }
+.econ-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.econ-card { background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.econ-card.rec { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.econ-card h3 { margin: 0; font-size: 16px; }
+.econ-card .when { color: var(--muted); font-size: 12px; margin: 2px 0 8px; }
+.econ-card h4 { margin: 8px 0 4px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; }
+.econ-card ul { margin: 0; padding-left: 18px; font-size: 13px; display: flex; flex-direction: column; gap: 2px; }
+
+/* ---------- Positionen pro Agent ---------- */
+.match-pick { margin-bottom: 6px; }
+.mo-rounds { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.mo-r { font-size: 11px; padding: 2px 6px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--atk); }
+.mo-r.def { border-left-color: var(--def); }
+.mo-r b { color: var(--muted); font-weight: 600; margin-right: 3px; }
+
+@media (max-width: 760px) {
+  .strats-bar label, .econ-inputs label { width: 100%; }
+}

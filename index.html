@@ -53,8 +53,11 @@
     <!-- Left: game controls -->
     <aside class="panel left">
       <section>
-        <h2>Spiel-Map</h2>
-        <div id="map-list" class="map-list"></div>
+        <button type="button" class="collapse-btn" id="map-toggle" aria-expanded="false" aria-controls="map-list">
+          <span class="h2">Spiel-Map: <b id="map-current">–</b></span>
+          <span class="chev" aria-hidden="true">▾</span>
+        </button>
+        <div id="map-list" class="map-list" hidden></div>
       </section>
       <section>
         <h2>Spiel <span id="match-label">#1</span></h2>
@@ -88,8 +91,10 @@
         <div class="seg" id="view-seg">
           <button type="button" data-view="round" class="active">Aktuelle Runde</button>
           <button type="button" data-view="alltime">All-Time Heatmap</button>
+          <button type="button" data-view="strats">Strats</button>
         </div>
         <label class="check"><input type="checkbox" id="chk-callouts" checked> Callouts</label>
+        <label class="check" id="overlay-label" title="Zeigt die Heatmap (Filter aus dem Heatmap-Reiter) unter den Markern der aktuellen Runde"><input type="checkbox" id="chk-overlay"> Heatmap einblenden</label>
         <div class="view-title" id="view-title"></div>
         <button class="btn primary tiny quick-next" id="btn-next-quick" type="button">Nächste Runde ▶</button>
       </div>
@@ -115,7 +120,40 @@
         <span class="muted" id="heat-agent-filter-label">Agent-Filter: alle (unten anklicken)</span>
       </div>
 
-      <div class="stage-wrap">
+      <div class="strats-bar" id="strats-bar" hidden>
+        <label>Map
+          <select id="sel-strat-map"></select>
+        </label>
+        <div class="seg" id="strat-seg">
+          <button type="button" data-tab="atk" class="active">Angriff</button>
+          <button type="button" data-tab="def">Verteidigung</button>
+          <button type="button" data-tab="eco">Economy</button>
+        </div>
+      </div>
+
+      <div class="econ" id="econ" hidden>
+        <div class="econ-calc">
+          <h2>Kauf-Rechner</h2>
+          <div class="econ-inputs">
+            <label>Ø Credits im Team
+              <input type="number" id="eco-credits" min="0" max="9000" step="50" value="3000" inputmode="numeric">
+            </label>
+            <label>Verlorene Runden in Folge (bisher)
+              <select id="eco-loss">
+                <option value="0">0 – letzte Runde gewonnen</option>
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3 oder mehr</option>
+              </select>
+            </label>
+          </div>
+          <div id="eco-result" class="eco-result"></div>
+          <p class="muted small">Faustregel: Full Buy = Gewehr (2900) + Heavy Shield (1000) = 3900 Credits. Loss-Bonus: 1900 / 2400 / 2900, Sieg: 3000, Spike-Plant: +300 für alle Angreifer, Maximum 9000. Preise können sich mit Patches ändern.</p>
+        </div>
+        <div id="econ-cards" class="econ-cards"></div>
+      </div>
+
+      <div class="stage-wrap" id="stage-wrap">
         <div class="stage" id="stage">
           <div class="stage-inner" id="stage-inner">
             <img id="minimap" alt="" draggable="false">
@@ -137,7 +175,7 @@
 
     <!-- Right: agents + stats -->
     <aside class="panel right">
-      <section>
+      <section id="agents-sec">
         <h2 id="agents-title">Agenten – auf die Map ziehen</h2>
         <p class="muted small" id="agents-help">Ziehen &amp; ablegen oder antippen und dann auf die Map tippen.</p>
         <div id="agent-list"></div>
@@ -149,6 +187,20 @@
       <section id="stats-sec" hidden>
         <h2>Top-Positionen</h2>
         <ol id="stats" class="list"></ol>
+      </section>
+      <section id="match-sec" hidden>
+        <h2>Positionen pro Agent</h2>
+        <label class="match-pick">Spiel
+          <select id="sel-match"></select>
+        </label>
+        <p class="muted small">Pro Runde die zuletzt markierte Position jedes Gegner-Agenten.</p>
+        <ul id="match-overview" class="list"></ul>
+      </section>
+      <section id="strats-sec" hidden>
+        <h2 id="strats-title">Strats</h2>
+        <p class="muted small" id="strat-note"></p>
+        <div class="pistol-box" id="strat-pistol"></div>
+        <div class="strat-list" id="strat-list"></div>
       </section>
     </aside>
   </main>

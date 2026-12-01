@@ -1,5 +1,6 @@
 import { firebaseConfig } from "./config.js";
 import { createFirebaseStore, createLocalStore, DEFAULT_STATE } from "./store.js";
+import { STRATS, ECON, BUY_LABEL, FULL_BUY, LOSS_BONUS, MAX_CREDITS } from "./strats.js";
 
 /* ================================================================== */
 /* Konstanten & Zustand                                                */
@@ -24,7 +25,10 @@ const S = {
   clientId: getClientId(),
   state: null,
   view: "round",
-  heatMap: null, heatSide: "all", heatScope: "all", heatAgents: new Set(), showGlow: false,
+  heatMap: null, heatSide: "all", heatScope: "match", heatAgents: new Set(), showGlow: false,
+  overlay: false, matchSel: null,
+  stratMap: null, stratTab: "atk", stratSel: 0,
+  mapsOpen: (() => { try { return localStorage.getItem("vt:mapsOpen") === "1"; } catch { return false; } })(),
   showCallouts: true,
   marks: [], marksMap: null, unsubMarks: null,
   selectedAgent: null,
@@ -312,6 +316,7 @@ function onState(raw, defMap) {
 function viewMapId() {
   if (!S.state) return null;
   if (S.view === "alltime" && S.heatMap && S.mapById.has(S.heatMap)) return S.heatMap;
+  if (S.view === "strats" && S.stratMap && S.mapById.has(S.stratMap)) return S.stratMap;
   return S.state.map;
 }
 
@@ -356,12 +361,14 @@ function buildMapLists() {
     b.append(el("span", "", m.name));
     list.append(b);
   }
-  const sel = $("sel-heat-map");
-  sel.replaceChildren();
-  for (const m of S.maps) {
-    const o = el("option", "", m.name);
-    o.value = m.id;
-    sel.append(o);
+  for (const id of ["sel-heat-map", "sel-strat-map"]) {
+    const sel = $(id);
+    sel.replaceChildren();
+    for (const m of S.maps) {
+      const o = el("option", "", m.name);
+      o.value = m.id;
+      sel.append(o);
+    }
   }
 }
 
@@ -404,6 +411,25 @@ function renderControls() {
   for (const b of $("side-seg").children) b.classList.toggle("active", b.dataset.side === side);
   for (const b of $("view-seg").children) b.classList.toggle("active", b.dataset.view === S.view);
   $("alltime-filters").hidden = S.view !== "alltime";
+  $("map-current").textContent = S.mapById.get(st.map)?.name || "–";
+  $("map-list").hidden = !S.mapsOpen;
+  $("map-toggle").setAttribute("aria-expanded", String(S.mapsOpen));
+  $("overlay-label").hidden = S.view !== "round";
+  $("chk-overlay").checked = S.overlay;
+  const strats = S.view === "strats";
+  const eco = strats && S.stratTab === "eco";
+  $("strats-bar").hidden = !strats;
+  $("sel-strat-map").value = viewMapId();
+  $("sel-strat-map").disabled = eco;
+  for (const b of $("strat-seg").children) b.classList.toggle("active", b.dataset.tab === S.stratTab);
+  $("stage-wrap").hidden = eco;
+  $("econ").hidden = !eco;
+  $("agents-sec").hidden = strats;
+  $("strats-sec").hidden = !strats || eco;
+  document.querySelector(".panel.right").hidden = eco;
+  document.querySelector(".layout").classList.toggle("no-right", eco);
+  $("match-sec").hidden = S.view !== "alltime";
+  $("chk-callouts").parentElement.hidden = eco;
   $("sel-heat-map").value = viewMapId();
   $("sel-heat-side").value = S.heatSide;
   $("sel-heat-scope").value = S.heatScope;
@@ -411,6 +437,7 @@ function renderControls() {
   $("chk-callouts").checked = S.showCallouts;
   $("round-summary-sec").hidden = S.view !== "round";
   $("stats-sec").hidden = S.view !== "alltime";
+  $("btn-next-quick").hidden = strats;
   $("agents-title").textContent = S.view === "round" ? "Agenten – auf die Map ziehen" : "Agenten – Filter für Heatmap";
   $("agents-help").textContent = S.view === "round"
     ? (matchMedia("(max-width: 760px)").matches
@@ -471,6 +498,12 @@ function renderStage() {
     title.append(`${map.name} · Spiel #${S.state.match} · Runde ${S.state.round} · Gegner: `);
     title.append(el("span", side, SIDE_DE[side]));
     const marks = roundMarks();
+    if (S.overlay) {
+      // Heatmap unter der aktuellen Runde (Filter aus dem Heatmap-Reiter), ohne die aktuelle Runde selbst
+      const hm = heatMarks().filter((m) => !(m.match === S.state.match && m.round === S.state.round));
+      if (S.showGlow) drawHeat(hm);
+      renderClusters(markers, map, hm, true);
+    }
     const groups = groupByAgent(marks);
     for (const [agentId, list] of groups) {
       const agent = S.agentById.get(agentId);
@@ -504,28 +537,235 @@ function renderStage() {
     hint.textContent = S.selectedAgent
       ? `Tippe auf die Map, um ${S.agentById.get(S.selectedAgent)?.name || ""} zu platzieren (Esc = abbrechen)`
       : marks.length ? "" : "Agent auf die Map ziehen, um eine Gegnerposition zu markieren";
-  } else {
+  } else if (S.view === "alltime") {
     const marks = heatMarks();
     title.append(`${map.name} · ${marks.length} Markierung${marks.length === 1 ? "" : "en"}`);
     lastHeatMarks = marks;
     if (S.showGlow) drawHeat(marks); else clearHeat();
-    // Cluster: gleicher Agent an (fast) gleicher Stelle. Deckkraft 20 % pro Markierung, ab 5x voll.
-    const clusters = clusterMarks(marks).sort((a, b) => a.n - b.n);
-    for (const c of clusters) {
-      const a = S.agentById.get(c.agent);
-      const sideCls = c.sides.size > 1 ? "mixed" : [...c.sides][0];
-      const d = el("div", `hmark ${sideCls}`);
-      d.style.left = `${c.x * 100}%`;
-      d.style.top = `${c.y * 100}%`;
-      const face = el("div", "face");
-      face.style.backgroundImage = bgUrl(a.icon);
-      face.style.opacity = String(Math.min(1, 0.2 * c.n));
-      d.append(face);
-      if (c.n > 1) d.append(el("span", "num", c.n));
-      d.title = `${a.name} · ${nearestCallout(map, c.x, c.y)} · ${c.n}×`;
-      markers.append(d);
-    }
+    renderClusters(markers, map, marks, false);
     hint.textContent = marks.length ? "" : "Noch keine Daten für diese Auswahl";
+  } else {
+    clearHeat();
+    hint.textContent = "";
+    if (S.stratTab === "eco") { title.append("Economy"); return; }
+    const strat = currentStrat(map);
+    title.append(`${map.name} · Strats · `);
+    title.append(el("span", S.stratTab, S.stratTab === "atk" ? "Angriff" : "Verteidigung"));
+    if (strat) drawStrat(map, strat, trails, markers);
+  }
+}
+
+// Cluster-Icons: gleicher Agent an (fast) gleicher Stelle. Deckkraft 20 % pro Markierung, ab 5x voll.
+function renderClusters(container, map, marks, ghost) {
+  const clusters = clusterMarks(marks).sort((a, b) => a.n - b.n);
+  for (const c of clusters) {
+    const a = S.agentById.get(c.agent);
+    const sideCls = c.sides.size > 1 ? "mixed" : [...c.sides][0];
+    const d = el("div", `hmark ${sideCls}${ghost ? " ghost" : ""}`);
+    d.style.left = `${c.x * 100}%`;
+    d.style.top = `${c.y * 100}%`;
+    const face = el("div", "face");
+    face.style.backgroundImage = bgUrl(a.icon);
+    face.style.opacity = String(Math.min(1, 0.2 * c.n) * (ghost ? 0.75 : 1));
+    d.append(face);
+    if (c.n > 1) d.append(el("span", "num", c.n));
+    d.title = `${a.name} · ${nearestCallout(map, c.x, c.y)} · ${c.n}×`;
+    container.append(d);
+  }
+}
+
+/* ---------------- Strats ---------------- */
+const ROUTE_COLORS = ["#ff7a45", "#ffd36b", "#3ddc97", "#c9b8ff", "#4aa8ff"];
+const SVGNS = "http://www.w3.org/2000/svg";
+
+function stratData(map) { return map ? STRATS[map.name] || null : null; }
+function stratListFor(map) {
+  const d = stratData(map);
+  if (!d) return [];
+  return (S.stratTab === "def" ? d.def : d.atk) || [];
+}
+function currentStrat(map) {
+  const list = stratListFor(map);
+  if (!list.length) return null;
+  if (S.stratSel >= list.length) S.stratSel = 0;
+  return list[S.stratSel];
+}
+function calloutPos(map, name) {
+  return map.callouts.find((c) => c.name === name) || null;
+}
+
+function drawStrat(map, strat, svg, container) {
+  const defs = document.createElementNS(SVGNS, "defs");
+  ROUTE_COLORS.forEach((col, i) => {
+    const mk = document.createElementNS(SVGNS, "marker");
+    mk.setAttribute("id", `arr-${i}`);
+    mk.setAttribute("viewBox", "0 0 10 10");
+    mk.setAttribute("refX", "7");
+    mk.setAttribute("refY", "5");
+    mk.setAttribute("markerWidth", "4");
+    mk.setAttribute("markerHeight", "4");
+    mk.setAttribute("orient", "auto-start-reverse");
+    const p = document.createElementNS(SVGNS, "path");
+    p.setAttribute("d", "M0,0 L10,5 L0,10 z");
+    p.setAttribute("fill", col);
+    mk.append(p);
+    defs.append(mk);
+  });
+  svg.append(defs);
+  const isDef = S.stratTab === "def";
+  (strat.routes || []).forEach((route, i) => {
+    const pts = route.map((n) => calloutPos(map, n)).filter(Boolean);
+    if (pts.length < 2) return;
+    const ci = i % ROUTE_COLORS.length;
+    const pl = document.createElementNS(SVGNS, "polyline");
+    pl.setAttribute("points", pts.map((p) => `${p.x * 1000},${p.y * 1000}`).join(" "));
+    pl.setAttribute("fill", "none");
+    pl.setAttribute("stroke", ROUTE_COLORS[ci]);
+    pl.setAttribute("stroke-width", "6");
+    pl.setAttribute("stroke-linejoin", "round");
+    pl.setAttribute("stroke-linecap", "round");
+    if (isDef) pl.setAttribute("stroke-dasharray", "14 10");
+    pl.setAttribute("marker-end", `url(#arr-${ci})`);
+    pl.setAttribute("opacity", "0.95");
+    svg.append(pl);
+    const start = document.createElementNS(SVGNS, "circle");
+    start.setAttribute("cx", String(pts[0].x * 1000));
+    start.setAttribute("cy", String(pts[0].y * 1000));
+    start.setAttribute("r", "7");
+    start.setAttribute("fill", ROUTE_COLORS[ci]);
+    svg.append(start);
+  });
+  for (const [name, n] of strat.positions || []) {
+    const p = calloutPos(map, name);
+    if (!p) continue;
+    const d = el("div", "spos", n);
+    d.style.left = `${p.x * 100}%`;
+    d.style.top = `${p.y * 100}%`;
+    d.title = `${name}: ${n} Spieler`;
+    container.append(d);
+  }
+}
+
+function renderStratsPanel() {
+  const map = S.mapById.get(viewMapId());
+  const data = stratData(map);
+  const list = $("strat-list");
+  list.replaceChildren();
+  $("strats-title").textContent = `Strats ${map ? map.name : ""} – ${S.stratTab === "def" ? "Verteidigung" : "Angriff"}`;
+  $("strat-note").textContent = data ? data.note : "Für diese Map gibt es noch keine Strats.";
+  const pb = $("strat-pistol");
+  pb.replaceChildren();
+  if (data && data.pistol) {
+    pb.append(el("b", "", "Pistol-Runde"), el("span", "", S.stratTab === "def" ? data.pistol.def : data.pistol.atk));
+  }
+  const strats = stratListFor(map);
+  const cur = currentStrat(map);
+  strats.forEach((s, i) => {
+    const b = el("button", "strat-card" + (s === cur ? " active" : ""));
+    b.type = "button";
+    b.dataset.idx = String(i);
+    b.append(el("div", "sname", s.name));
+    const chips = el("div", "chips");
+    chips.append(el("span", "chip type", s.type));
+    for (const k of s.buy || []) chips.append(el("span", `chip b-${k}`, BUY_LABEL[k] || k));
+    b.append(chips);
+    if (s === cur) {
+      b.append(el("div", "sdesc", s.desc));
+      const ol = el("ol");
+      for (const st of s.steps || []) ol.append(el("li", "", st));
+      b.append(ol);
+      if ((s.routes || []).length) {
+        b.append(el("div", "route-legend", S.stratTab === "def"
+          ? "Gestrichelte Linien = Rotationen, Zahlen = Spieler pro Position"
+          : "Farbige Pfeile = Laufwege der Gruppen"));
+      }
+    }
+    list.append(b);
+  });
+}
+
+/* ---------------- Economy ---------------- */
+function econRecommendation() {
+  const round = S.state ? S.state.round : 2;
+  if (round === 1 || round === 13) return { id: "pistol", title: "Pistol-Runde", text: `Runde ${round}: Alle haben 800 Credits. Skills oder Light Shield sind meist besser als eine teure Pistole.` };
+  if (round >= 25) return { id: "ot", title: "Overtime – Full Buy", text: "In der Overtime hat jeder dasselbe Startgeld: voll kaufen und die beste Strat spielen." };
+  const c = Math.max(0, Math.min(MAX_CREDITS, Math.floor(Number($("eco-credits").value) || 0)));
+  const loss = Math.max(0, Math.min(3, Number($("eco-loss").value) || 0));
+  if (c >= FULL_BUY) {
+    const op = c >= 5700 ? " Mit 5700+ ist auch ein Operator + Heavy Shield drin." : "";
+    return { id: "full", title: "Full Buy", text: `Mit Ø ${c} Credits kann jeder Gewehr + Heavy Shield kaufen.${op} Wer mehr hat, droppt für Teammates.` };
+  }
+  const bonus = LOSS_BONUS[Math.min(loss, 2)];
+  const spendable = Math.min(c, c + bonus - FULL_BUY);
+  if (spendable >= 0) {
+    return { id: "eco", title: "Eco / Save", text: `Diese Runde höchstens ${spendable} Credits ausgeben. Auch bei einer Niederlage (+${bonus}) reicht es nächste Runde für Full Buy (${FULL_BUY}).` };
+  }
+  return { id: "force", title: "Force / Half Buy", text: `Sparen bringt nichts: Selbst mit Loss-Bonus (+${bonus}) kämen nur ${Math.min(MAX_CREDITS, c + bonus)} Credits zusammen – unter ${FULL_BUY}. Jetzt Force kaufen (SMG/Shotgun/Bulldog + Light Shield) und als Team zusammen spielen.` };
+}
+
+function renderEcon() {
+  const rec = econRecommendation();
+  const r = $("eco-result");
+  r.replaceChildren(el("div", "er-title", rec.title), el("div", "er-text", rec.text));
+  const wrap = $("econ-cards");
+  wrap.replaceChildren();
+  for (const e of ECON) {
+    const card = el("div", "econ-card" + (e.id === rec.id ? " rec" : ""));
+    card.append(el("h3", "", e.title), el("div", "when", e.when), el("h4", "", "Kaufen"));
+    const ub = el("ul");
+    for (const x of e.buy) ub.append(el("li", "", x));
+    card.append(ub, el("h4", "", "Tipps"));
+    const ut = el("ul");
+    for (const x of e.tips) ut.append(el("li", "", x));
+    card.append(ut);
+    wrap.append(card);
+  }
+}
+
+/* ---------------- Positionen pro Agent (Spielverlauf) ---------------- */
+function renderMatchOverview() {
+  const map = S.mapById.get(viewMapId());
+  const sel = $("sel-match");
+  const matches = [...new Set(S.marks.map((m) => m.match))].sort((a, b) => b - a);
+  if (!matches.includes(S.state.match)) matches.unshift(S.state.match);
+  const want = S.matchSel && matches.includes(S.matchSel) ? S.matchSel : S.state.match;
+  sel.replaceChildren();
+  for (const n of matches) {
+    const o = el("option", "", n === S.state.match ? `Spiel #${n} (aktuell)` : `Spiel #${n}`);
+    o.value = String(n);
+    sel.append(o);
+  }
+  sel.value = String(want);
+  const ul = $("match-overview");
+  ul.replaceChildren();
+  const marks = S.marks.filter((m) => m.match === want &&
+    (S.heatSide === "all" || m.side === S.heatSide) &&
+    (S.heatAgents.size === 0 || S.heatAgents.has(m.agent)));
+  if (!marks.length) { ul.append(el("li", "empty", "In diesem Spiel noch keine Markierungen auf dieser Map.")); return; }
+  const byAgent = new Map();
+  for (const m of marks) {
+    if (!byAgent.has(m.agent)) byAgent.set(m.agent, new Map());
+    const rounds = byAgent.get(m.agent);
+    const prev = rounds.get(m.round);
+    if (!prev || (m.ts ?? 0) >= (prev.ts ?? 0)) rounds.set(m.round, m);
+  }
+  const rows = [...byAgent].sort((a, b) => b[1].size - a[1].size);
+  for (const [aid, rounds] of rows) {
+    const a = S.agentById.get(aid);
+    const li = el("li");
+    const img = el("img"); img.src = safeImg(a.icon); img.alt = "";
+    const body = el("div", "lbody");
+    body.append(el("div", "lname", `${a.name} · ${rounds.size} Runde${rounds.size === 1 ? "" : "n"}`));
+    const rr = el("div", "mo-rounds");
+    for (const [r, m] of [...rounds].sort((x, y) => x[0] - y[0])) {
+      const chip = el("span", `mo-r ${m.side}`);
+      chip.append(el("b", "", `R${r}`), m.callout || nearestCallout(map, m.x, m.y));
+      chip.title = `Runde ${r} · Gegner im ${SIDE_DE[m.side]}`;
+      rr.append(chip);
+    }
+    body.append(rr);
+    li.append(img, body);
+    ul.append(li);
   }
 }
 
@@ -556,7 +796,9 @@ function renderSide() {
   }
 
   if (S.view === "round") renderRoundSummary();
-  else renderStats();
+  else if (S.view === "alltime") { renderStats(); renderMatchOverview(); }
+  else if (S.stratTab === "eco") renderEcon();
+  else renderStratsPanel();
 }
 
 function renderRoundSummary() {
@@ -712,22 +954,30 @@ new ResizeObserver(() => {
 /* ---------------- Zoom & Verschieben ---------------- */
 const Z = { z: 1, tx: 0, ty: 0 };
 const Z_MAX = 5;
+const Z_MIN = 0.4;
 function applyZoom() {
   const st = $("stage");
   const W = st.clientWidth, H = st.clientHeight;
-  Z.z = Math.min(Z_MAX, Math.max(1, Z.z));
-  Z.tx = Math.min(0, Math.max(W - W * Z.z, Z.tx));
-  Z.ty = Math.min(0, Math.max(H - H * Z.z, Z.ty));
+  Z.z = Math.min(Z_MAX, Math.max(Z_MIN, Z.z));
+  if (Z.z <= 1) {
+    // herausgezoomt: Map zentriert
+    Z.tx = (W - W * Z.z) / 2;
+    Z.ty = (H - H * Z.z) / 2;
+  } else {
+    Z.tx = Math.min(0, Math.max(W - W * Z.z, Z.tx));
+    Z.ty = Math.min(0, Math.max(H - H * Z.z, Z.ty));
+  }
   const inner = $("stage-inner");
   inner.style.transform = Z.z === 1 ? "" : `translate(${Z.tx}px, ${Z.ty}px) scale(${Z.z})`;
   inner.style.setProperty("--z", String(Z.z));
   st.classList.toggle("zoomed", Z.z > 1);
-  $("zoom-out").disabled = Z.z <= 1;
-  $("zoom-reset").disabled = Z.z <= 1;
+  $("zoom-out").disabled = Z.z <= Z_MIN + 1e-6;
+  $("zoom-reset").disabled = Z.z === 1;
   $("zoom-in").disabled = Z.z >= Z_MAX;
 }
 function zoomAt(factor, cx, cy) {
-  const nz = Math.min(Z_MAX, Math.max(1, Z.z * factor));
+  let nz = Math.min(Z_MAX, Math.max(Z_MIN, Z.z * factor));
+  if (Math.abs(nz - 1) < 0.04) nz = 1; // rastet auf 100 % ein
   Z.tx = cx - (cx - Z.tx) * (nz / Z.z);
   Z.ty = cy - (cy - Z.ty) * (nz / Z.z);
   Z.z = nz;
@@ -810,13 +1060,15 @@ $("stage").addEventListener("pointercancel", endPan);
 function stagePoint(clientX, clientY) {
   const v = $("stage").getBoundingClientRect();
   const r = $("stage-inner").getBoundingClientRect(); // berücksichtigt den Zoom
-  const inside = clientX >= v.left && clientX <= v.right && clientY >= v.top && clientY <= v.bottom;
+  const inside = clientX >= Math.max(v.left, r.left) && clientX <= Math.min(v.right, r.right) &&
+    clientY >= Math.max(v.top, r.top) && clientY <= Math.min(v.bottom, r.bottom);
   return { x: clamp01((clientX - r.left) / r.width), y: clamp01((clientY - r.top) / r.height), inside };
 }
 
 async function placeMark(agentId, x, y) {
   const st = S.state;
   if (!st || !S.agentById.has(agentId)) return;
+  if (S.view === "strats") { toast("Markieren geht in „Aktuelle Runde“ oder „All-Time Heatmap“."); return; }
   if (viewMapId() !== st.map) {
     toast("Markieren geht nur auf der aktuellen Spiel-Map. Wähle oben die Spiel-Map aus.");
     return;
@@ -1104,6 +1356,35 @@ $("btn-export").addEventListener("click", async () => {
     toast(`Export fehlgeschlagen: ${err.message || err}`);
   }
 });
+
+$("map-toggle").addEventListener("click", () => {
+  S.mapsOpen = !S.mapsOpen;
+  lsSet("vt:mapsOpen", S.mapsOpen ? "1" : "0");
+  render();
+});
+$("chk-overlay").addEventListener("change", (e) => { S.overlay = e.target.checked; render(); });
+$("sel-match").addEventListener("change", (e) => { S.matchSel = Number(e.target.value) || null; render(); });
+$("sel-strat-map").addEventListener("change", (e) => {
+  S.stratMap = e.target.value === S.state.map ? null : e.target.value;
+  S.stratSel = 0;
+  ensureMarksSub();
+  render();
+});
+$("strat-seg").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-tab]");
+  if (!b || b.dataset.tab === S.stratTab) return;
+  S.stratTab = b.dataset.tab;
+  S.stratSel = 0;
+  render();
+});
+$("strat-list").addEventListener("click", (e) => {
+  const b = e.target.closest(".strat-card");
+  if (!b) return;
+  S.stratSel = Number(b.dataset.idx) || 0;
+  render();
+});
+$("eco-credits").addEventListener("input", () => { if (S.view === "strats" && S.stratTab === "eco") renderEcon(); });
+$("eco-loss").addEventListener("change", () => { if (S.view === "strats" && S.stratTab === "eco") renderEcon(); });
 
 $("view-seg").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-view]");
