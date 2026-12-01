@@ -20,4 +20,12 @@
 // WICHTIG: `databaseURL` muss enthalten sein (Realtime Database).
 // ------------------------------------------------------------------
 
-export const firebaseConfig = null;
+export const firebaseConfig = {
+  apiKey: "AIzaSyB6kwM8H6kA7_KmpEHXhRJNGYN_VzFO3g8",
+  authDomain: "rohitstinkt.firebaseapp.com",
+  databaseURL: "https://rohitstinkt-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "rohitstinkt",
+  storageBucket: "rohitstinkt.firebasestorage.app",
+  messagingSenderId: "17855567384",
+  appId: "1:17855567384:web:f7863894483672c6d8156d",
+};
